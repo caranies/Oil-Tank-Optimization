@@ -1,0 +1,330 @@
+api:
+  timeout_sec: 5.0
+  udp_client_port: 8085
+  udp_server_ip: 127.0.0.1
+  udp_server_port: 8080
+  use_real: true
+dataset:
+  n_workers: 8
+  num_enhanced_samples: 50000
+  num_samples: 500000
+  num_samples_extreme: 30000
+  print_each: true
+  save_path: data/dataset.parquet
+  save_path_enhanced: data/dataset_enhanced.parquet
+  save_path_extreme: data/dataset_extreme.parquet
+  use_multiprocessing: true
+  verbose_every: 100
+  verbose_head: 20
+dynamic_reward:
+  ema_decay: 0.95
+  enabled: true
+  history_lambda: 2.0
+  risk_beta: 1.0
+  sensitivity_alpha: 1.0
+  sensitivity_delta: 0.01
+  weight_max: 5.0
+  weight_min: 0.25
+finetune:
+  enhance_oversample: 3
+  extreme_oversample: 5
+  fnn_extra_epochs: 200
+  fnn_lr_scale: 0.2
+  xgb_extra_rounds: 300
+ga:
+  crossover_prob: 0.8
+  diversity_interval: 5
+  diversity_ratio: 0.2
+  early_stop_min_steps: 5
+  early_stop_violation: 5.0
+  elitism_ratio: 0.05
+  generations: 30
+  hard_failure_weight: 1500.0
+  max_noop_steps: 5
+  mutation_prob: 0.3
+  num_workers: 4
+  population_size: 64
+  progress_weight: 1000.0
+  repair_beam_width: 8
+  repair_budget_relax: 1.5
+  repair_max_depth: 20
+  top_k: 10
+  violation_weight_accumulated: 20.0
+  violation_weight_final: 100.0
+  violation_weight_max: 50.0
+initial:
+  ballast_fill:
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  - 0.2
+  oil_fill:
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+model_paths:
+  coarse_surrogate: models/coarse_fnn.pth
+  fine_surrogate: models/fine_fnn.pth
+  rl_actor: models/sac_actor.pth
+  rl_critic: models/sac_critic.pth
+  surrogate: models/surrogate
+reward:
+  anti_reverse_mask: true
+  direction_switch_penalty: 2.0
+  final_reward: 30.0
+  guidance_always_on: true
+  guidance_max_used_tanks: 2
+  infeasible_penalty: 20.0
+  max_same_tank_same_dir: 3
+  max_tank_cumulative_delta: 0.3
+  max_tank_total_moved_per_phase: 0.3
+  metrics:
+    gm:
+      bad_coeff: 15
+      good_coeff: 30
+      illegal_weight: 5.0
+      legal_weight: 0.1
+    heel:
+      bad_coeff: 30
+      good_coeff: 20
+      illegal_weight: 6.0
+      legal_weight: 0.3
+    maxbmp:
+      bad_coeff: 25
+      good_coeff: 10
+      illegal_weight: 6.0
+      legal_weight: 0.05
+    maxsfp:
+      bad_coeff: 25
+      good_coeff: 10
+      illegal_weight: 6.0
+      legal_weight: 0.05
+    trim:
+      bad_coeff: 30
+      good_coeff: 20
+      illegal_weight: 6.0
+      legal_weight: 0.3
+  moment_history_len: 6
+  moment_min_flips: 3
+  moment_oscillation_penalty: 0.5
+  move_penalty: 0.0
+  non_safety_scale: 0.5
+  oil_step_bonus: 0.5
+  repeat_action_penalty: 0.5
+  repeat_threshold: 2
+  safe_transition_reward: 5.0
+  safety_boost: 1.5
+  safety_priority: true
+  switch_penalty: 0.5
+  time_penalty: 0.01
+  violation_saturation: false
+rl:
+  alpha_lr: 3e-4
+  alpha_max: 1.0
+  alpha_min: 0.05
+  auto_alpha: true
+  batch_size: 512
+  buffer_size: 300000
+  early_stop_patience: 15
+  early_stop_threshold: 500
+  fill_penalty_coeff: 2.0
+  future_horizon: 3
+  ga_seq_ratio: 0.3
+  ga_sequence_file: best_sequences_topk.json
+  gamma: 0.97
+  guidance_bc_coef: 1.0
+  guidance_decay_episodes: 0
+  guidance_imitation_coef: 0.2
+  guidance_probability_end: 0.3
+  guidance_probability_start: 0.8
+  log_episode_detail: false
+  lr_schedule_steps: 30000
+  max_ballast_steps_per_oil: 300
+  max_episodes: 5000
+  max_noop_steps: 5
+  max_safety_attempts: 100
+  max_total_ballast_per_oil: 1.5
+  n_step: 3
+  per_alpha: 0.4
+  per_beta_start: 0.4
+  per_beta_steps: 50000
+  policy_lr: 0.0001
+  q_lr: 1e-4
+  state_norm: true
+  step_levels:
+  - 0.1
+  - 0.05
+  - 0.02
+  - 0.01
+  tank_limit: 3
+  tau: 0.005
+  update_interval: 4
+  use_gpu: true
+  utd_ratio: 1
+  validation_episodes: 16
+  validation_force_guidance: false
+  validation_guidance_weight: 0.3
+  validation_interval: 40
+safety:
+  gm_max: 100.0
+  gm_min: 1.0
+  hard_penalty: 5.0
+  heel_max: 1.0
+  heel_min: -1.0
+  margin: 0
+  maxbmp_max: 80.0
+  maxbmp_min: 0.0
+  maxsfp_max: 80.0
+  maxsfp_min: 0.0
+  trim_max: 1.0
+  trim_min: -1.0
+ship:
+  ballast_capacity:
+  - 3000
+  - 3000
+  - 3000
+  - 3000
+  - 3000
+  - 3000
+  - 3000
+  - 3000
+  - 3000
+  - 3000
+  - 2000
+  - 2000
+  - 2000
+  ballast_cg_x:
+  - 110
+  - 110
+  - 70
+  - 70
+  - 30
+  - 30
+  - -10
+  - -10
+  - -50
+  - -50
+  - -140
+  - -140
+  - 150
+  ballast_cg_y:
+  - 28
+  - -28
+  - 28
+  - -28
+  - 28
+  - -28
+  - 28
+  - -28
+  - 28
+  - -28
+  - 20
+  - -20
+  - 0
+  ballast_tank_names:
+  - NO.1W.B.T.(P)
+  - NO.1W.B.T.(S)
+  - NO.2W.B.T.(P)
+  - NO.2W.B.T.(S)
+  - NO.3W.B.T.(P)
+  - NO.3W.B.T.(S)
+  - NO.4W.B.T.(P)
+  - NO.4W.B.T.(S)
+  - NO.5W.B.T.(P)
+  - NO.5W.B.T.(S)
+  - A.P.T(P)
+  - A.P.T(S)
+  - F.P.T
+  n_ballast: 13
+  n_oil: 10
+  oil_capacity:
+  - 12000
+  - 12000
+  - 12000
+  - 12000
+  - 12000
+  - 12000
+  - 12000
+  - 12000
+  - 12000
+  - 12000
+  oil_cg_x:
+  - 135
+  - 105
+  - 75
+  - 45
+  - 15
+  - -15
+  - -45
+  - -75
+  - -105
+  - -135
+  oil_cg_y:
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  - 0
+  oil_tank_names:
+  - NO.1C.O.T.(P)
+  - NO.1C.O.T.(S)
+  - NO.2C.O.T.(P)
+  - NO.2C.O.T.(S)
+  - NO.3C.O.T.(P)
+  - NO.3C.O.T.(S)
+  - NO.4C.O.T.(P)
+  - NO.4C.O.T.(S)
+  - NO.5C.O.T.(P)
+  - NO.5C.O.T.(S)
+stages:
+- 0.4
+- 0.3
+- 0.3
+surrogate:
+  fnn_seeds_final: 2
+  fnn_seeds_per_fold: 1
+  n_folds: 3
+  resnet_params:
+    batch_size: 1024
+    depth: 4
+    dropout_rate: 0.1
+    early_stopping_patience: 40
+    epochs: 400
+    grad_clip: 1.0
+    lr: 0.0005
+    num_workers: 4
+    tail_weight: 4.0
+    torch_compile: false
+    weight_decay: 0.001
+    width: 256
+  xgboost_params:
+    colsample_bytree: 0.85
+    early_stopping_rounds: 30
+    learning_rate: 0.05
+    max_depth: 5
+    min_child_weight: 5
+    n_estimators: 500
+    reg_alpha: 0.1
+    reg_lambda: 1.0
+    subsample: 0.85
