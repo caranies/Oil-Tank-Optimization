@@ -166,6 +166,97 @@ The shipped `config_ver1.yaml` and the shipped actor are the **older training co
 reproducibility of the reported SAC experiments. If you retrain, expect to re-tune `rl.tank_limit` and the reward
 weights in that file.
 
+## Training the surrogate
+
+Three trainers live in `greedy/`:
+
+| file | what it trains | used by |
+|---|---|---|
+| `small_res.py` | the five shipped single-quantity networks (one per quantity) | `--small-dir models/small --small-tag b4x6c` |
+| `metric_override.py` | one single-quantity network stacked on top of a multitask model | `top3_plan.py --override heel=models/heel_only_ens.pt` |
+| `train_surrogate.py` | the older multitask ensemble (two FNNs) | the SAC arm and `--surrogate finetuned` |
+
+`small_surrogate.py` is only the loader; it does no training.
+
+### Why five networks instead of one
+
+A shared multi-task trunk spends its capacity on whichever quantity is hardest, because the loss up-weights any row
+near *any* of the five limits. Measured on the same holdout, splitting the five quantities apart and shrinking each
+network is what bought the accuracy: 128 wide + 3 residual blocks (hidden 256, **203,777 parameters**, 0.8 MB each)
+with one network per quantity beats a ~1M-parameter multitask network on the same 23-dimensional input. All five
+models live in `models/small/w_<quantity>_b4x6c.pt`, each a checkpoint holding the weights, the input/target
+scalers and the architecture parameters (`width`, `hidden`, `blocks`, `input_dim`).
+
+### Data format
+
+One parquet row per loading state that was evaluated by the solver:
+
+| column | type | meaning |
+|---|---|---|
+| `oil_fill` | list[10] float | cargo fill fraction of C1…C10, 0…1 |
+| `ballast_fill` | list[13] float | ballast fill fraction, 5 port/starboard pairs + 2 aft peaks + 1 fore peak, 0…1 |
+| `gm`, `maxsfp`, `maxbmp`, `trim`, `heel` | float | the five judged quantities returned by the solver |
+
+That is 23 inputs and 5 targets. Place the files where `config_ver1.yaml` looks for them: `data/dataset.parquet`,
+`data/dataset_enhanced.parquet`, `data/dataset_extreme.parquet`. `--clean` switches to the `*_clean.parquet`
+variants of the same names, and `--extra` reads its files from `data_old/`.
+
+`greedy/examples/dataset_sample.parquet` is 200 rows of the real schema, so the layout can be checked without
+shipping the full set. The full training sets are not in this repository; they are tens to hundreds of megabytes and
+are reproduced by querying the solver.
+
+### What the data has to cover
+
+Uniform sampling is not enough; three things decide whether the surrogate is usable:
+
+* **Scale.** About 200,000 uniform rows, plus a few thousand rows near the limits, is the scale the shipped models
+  were trained on. The five models are small, so more data helps only if it fills a gap.
+* **Coverage of the late stages.** The cargo tanks are loaded one at a time, so the interesting part of the space has
+  8–9 nearly full cargo tanks and little ballast left. Counted by number of full cargo tanks, the plain uniform set
+  holds 198,019 rows with none full, 1,972 with one, 9 with two and none with three or more: essentially the entire
+  set sits on the "every tank partly filled" manifold. Rows from real trajectories, or from the low-ballast /
+  full-cargo corner, are what teach the model the region where the last stages live.
+* **Cleaning.** The solver refuses some loading conditions and the refusal comes back as an absurd number
+  (`maxsfp` around 570–800, or `gm < 0` together with `maxbmp == 0`). Rows like that are not physics; filter them out.
+  In one augmented set they were 24% of the rows, and leaving them in teaches the network that a large region of the
+  input space has a huge bending moment.
+
+One solver query costs 1–2 s and the vendor process answers one client at a time, so a 200,000-row set is a
+multi-day run. Generate it once, keep the raw file, and derive the cleaned variants from it.
+
+### Train
+
+```bash
+cd greedy
+for m in gm maxsfp maxbmp trim heel; do
+  python small_res.py --metric $m --arms small --width 128 --hidden 256 --blocks 3 \
+         --epochs 200 --clean \
+         --extra dataset_enhanced.parquet:6,dataset_extreme.parquet:8 \
+         --save models/small/w_${m}_b4x6c.pt --out out/train_${m}.json
+done
+```
+
+Notes on the flags:
+
+* `--arms small` trains only the shipped architecture; the default also trains a wider reference arm for comparison.
+* `--clean` reads `*_clean.parquet`, `--extra` repeats the augmented sets inside every epoch.
+* `--limit` sets the limit that defines "near the limit" for the loss (default: `safety.gm_min` for `gm`, the
+  `*_max` keys for the rest). The loss is a band-weighted Huber loss: rows within 20% of the limit get four times the
+  weight, because the decision only cares about the region where a quantity is about to go out of bounds.
+* The train prints MAE / p95 / p99 / bias on the holdout. Report all four: a small bias near a limit is what causes
+  the surrogate to call a stage safe when the twin does not.
+
+After retraining, the models are used exactly as shipped. `plan_from_sequence.py` and `top3_plan.py` already look in
+`models/small` for the tag `b4x6c`; for a different tag or directory pass it through:
+
+```bash
+python plan_from_sequence.py --order examples/order_s11.json
+python plan_from_sequence.py --order examples/order_s11.json --extra "--small-dir models/small --small-tag mytag"
+```
+
+**Any change to the surrogate invalidates existing certificates.** A plan is certified against the twin, but it was
+*searched* with the surrogate; a different surrogate walks a different trajectory, so re-run the certification.
+
 ## Notes and limitations
 
 * **The twin is a serial resource.** One process serves one client; overlapping clients make it drop replies and
