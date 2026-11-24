@@ -61,6 +61,79 @@ def compute_action_dim(config):
     return int(config['ship']['n_ballast']) * 2 * len(config['rl']['step_levels'])
 
 
+# A target below the last named step is loaded as a short final step, and a remainder thinner than
+# this is spread over the last two steps instead. A 1% tail step costs a whole stage - its own tank
+# allowance, its own settle check and its own twin call - while moving almost no cargo, and the
+# guidance score cannot even see it above the 0.01 quantum.
+_MIN_TAIL = 0.05
+
+
+def split_target_stages(target, steps):
+    """The absolute split: load in the named steps, stop when the target is reached.
+
+    Step sizes stay in the set the whole system was calibrated on (0.4 / 0.3 / 0.3 and the
+    remainder), which keeps the surrogate, the quanta, the per-stage tank allowance and the
+    guidance weights on the scale they were measured at. Splitting the target proportionally
+    instead (0.6 -> 0.24/0.18/0.18) would shrink every step, and no dock can pump those sizes.
+
+    >>> split_target_stages(1.0, [0.4, 0.3, 0.3])   # full load: unchanged
+    [0.4, 0.3, 0.3]
+    >>> split_target_stages(0.6, [0.4, 0.3, 0.3])   # 60%: 40% then 20%
+    [0.4, 0.2]
+    >>> split_target_stages(0.41, [0.4, 0.3, 0.3])  # thin tail: spread evenly
+    [0.205, 0.205]
+    """
+    target = float(target)
+    if target <= 0.0:
+        return []
+    steps = [float(s) for s in steps]
+    if target >= sum(steps) - 1e-9:
+        return steps
+    out = []
+    rem = target
+    for s in steps:
+        if rem <= 1e-9:
+            break
+        take = min(s, rem)
+        out.append(take)
+        rem -= take
+    if len(out) >= 2 and out[-1] < _MIN_TAIL:
+        half = (out[-2] + out[-1]) / 2.0
+        out[-2] = half
+        out[-1] = half
+    return [round(x, 4) for x in out]
+
+
+def build_stage_plan(config):
+    """Per-tank list of load increments for this ship's targets.
+
+    No `task.oil_targets` means every tank is filled in the named steps, which is the behaviour
+    every earlier result was produced with.
+    """
+    n_o = int(config['ship']['n_oil'])
+    steps = [float(s) for s in config['stages']]
+    targets = (config.get('task') or {}).get('oil_targets')
+    if targets is None:
+        return [list(steps) for _ in range(n_o)]
+    if isinstance(targets, (int, float)):
+        targets = [float(targets)] * n_o
+    targets = [float(t) for t in targets]
+    if len(targets) == 1:
+        targets = targets * n_o
+    if len(targets) != n_o:
+        raise ValueError(f"task.oil_targets 需要 {n_o} 个值或 1 个值，收到 {len(targets)} 个")
+    have = (config.get('initial') or {}).get('oil_fill')
+    if have is not None:
+        have = [float(x) for x in have]
+        if len(have) != n_o:
+            raise ValueError(f"initial.oil_fill 需要 {n_o} 个值，收到 {len(have)} 个")
+    else:
+        have = [0.0] * n_o
+    # 阶段装载量是增量（env 里是 oil_fill + stage_fill），所以要分的不是绝对目标，
+    # 而是"还差多少"：舱里已经有 0.6、目标 0.6 的舱，一个阶段都不需要。
+    return [split_target_stages(max(0.0, t - h), steps) for t, h in zip(targets, have)]
+
+
 class TankerLoadingEnv:
     def __init__(self, config, surrogate_model, future_horizon=3):
         self.config = config
@@ -69,6 +142,11 @@ class TankerLoadingEnv:
         self.n_b = config['ship']['n_ballast']
         self.stages = config['stages']
         self.n_stages = len(self.stages)
+        # Per-tank increments. Without targets every tank carries the same list and nothing changes;
+        # with `task.oil_targets` a tank stops at its own target and its stage count differs, so
+        # every read of `self.stages[stage_idx]` had to become `self.stage_fill(tank, stage_idx)`.
+        self.stage_plan = build_stage_plan(config)
+        self.stage_counts = [len(p) for p in self.stage_plan]
         self.quantum_levels = list(config['rl']['step_levels'])
         # 边界层分辨率：临界态下只会用到最细的一档，而 0.01 的一步在物理上仍然让指标走 ~0.19，
         # 比"差一点点"大一个量级，所以贴边时永远跨过去。加一档 0.002 把落点密度提高 5 倍。
@@ -290,6 +368,24 @@ class TankerLoadingEnv:
         self.oil_step_total_ballast = 0.0
         self.reset()
 
+    def stage_count(self, tank_idx):
+        t = int(tank_idx)
+        return self.stage_counts[t] if 0 <= t < self.n_o else 0
+
+    def stage_fill(self, tank_idx, stage_idx):
+        """The increment tank `tank_idx` receives at its own stage `stage_idx`."""
+        t, k = int(tank_idx), int(stage_idx)
+        if 0 <= t < self.n_o and 0 <= k < len(self.stage_plan[t]):
+            return float(self.stage_plan[t][k])
+        return None
+
+    def fill_target(self, tank_idx):
+        """This tank's target fill fraction (1.0 when no target is configured)."""
+        t = int(tank_idx)
+        if not (0 <= t < self.n_o):
+            return 0.0
+        return float(sum(self.stage_plan[t]))
+
     def _repair_oil_order(self, oil_order):
         counts = np.zeros(self.n_o, dtype=np.int32)
         repaired = []
@@ -301,7 +397,7 @@ class TankerLoadingEnv:
             if tank < 0 or tank >= self.n_o:
                 continue
             stage = int(counts[tank])
-            if stage >= self.n_stages:
+            if stage >= self.stage_count(tank):
                 continue
             repaired.append((tank, stage))
             counts[tank] += 1
@@ -313,7 +409,7 @@ class TankerLoadingEnv:
         _tanks = range(self.n_o) if not _active else [int(x) for x in _active]
         for tank in _tanks:
             c = int(counts[tank])
-            while c < self.n_stages:
+            while c < self.stage_count(tank):
                 repaired.append((tank, c))
                 c += 1
         return repaired
@@ -345,7 +441,8 @@ class TankerLoadingEnv:
             _act = self.config.get('task', {}).get('active_tanks')
             _tanks = (np.arange(self.n_o) if not _act
                       else np.asarray([int(x) for x in _act]))
-            tanks = np.repeat(_tanks, self.n_stages)
+            _counts = [self.stage_count(int(t)) for t in _tanks]
+            tanks = np.repeat(_tanks, _counts)
             np.random.shuffle(tanks)
             counts = np.zeros(self.n_o, dtype=np.int32)
             self.oil_order = []
@@ -501,9 +598,9 @@ class TankerLoadingEnv:
                 tank_idx, stage_idx = self.oil_order[idx]
                 tank_idx = int(tank_idx)
                 stage_idx = int(stage_idx)
-                if 0 <= tank_idx < self.n_o and 0 <= stage_idx < self.n_stages:
+                if 0 <= tank_idx < self.n_o and 0 <= stage_idx < self.stage_count(tank_idx):
                     cg_x = self.config['ship']['oil_cg_x'][tank_idx] / 100.0
-                    load_ratio = self.stages[stage_idx]
+                    load_ratio = self.stage_fill(tank_idx, stage_idx)
                 else:
                     cg_x, load_ratio = 0.0, 0.0
                 future_features.extend([cg_x, load_ratio])
@@ -1503,14 +1600,14 @@ class TankerLoadingEnv:
             tank_idx, stage_idx = self.oil_order[self.current_step]
             tank_idx = int(tank_idx)
             stage_idx = int(stage_idx)
-            if not (0 <= tank_idx < self.n_o and 0 <= stage_idx < self.n_stages):
+            if not (0 <= tank_idx < self.n_o and 0 <= stage_idx < self.stage_count(tank_idx)):
                 done = True
                 info = {'done': True, 'failure_reason': 'invalid_oil_order'}
                 info.update(comp)
                 next_state = self._get_state()
                 return next_state, 0.0, done, info
 
-            stage_fill = self.stages[stage_idx]
+            stage_fill = self.stage_fill(tank_idx, stage_idx)
             new_fill = np.clip(self.oil_fill[tank_idx] + stage_fill, 0.0, 1.0)
             self.oil_fill[tank_idx] = new_fill
             self._bad_actions_cache = None
@@ -1590,10 +1687,10 @@ class TankerLoadingEnv:
     def apply_oil_step(self, tank_idx: int, stage_idx: int) -> bool:
         tank_idx = int(tank_idx)
         stage_idx = int(stage_idx)
-        if not (0 <= tank_idx < self.n_o and 0 <= stage_idx < self.n_stages):
+        if not (0 <= tank_idx < self.n_o and 0 <= stage_idx < self.stage_count(tank_idx)):
             self.current_step += 1
             return self.current_step >= self.T
-        stage_fill = self.stages[stage_idx]
+        stage_fill = self.stage_fill(tank_idx, stage_idx)
         new_fill = np.clip(self.oil_fill[tank_idx] + stage_fill, 0.0, 1.0)
         self.oil_fill[tank_idx] = new_fill
         self._bad_actions_cache = None

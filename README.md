@@ -141,6 +141,85 @@ sequence; `--seqs` verifies them one by one.
 Every row of a plan can be re-checked against the twin after the fact, which is how the exported tables were
 validated.
 
+## Enterprise interface (`calcac001`)
+
+The planner can take a request in the shipyard's own JSON shape and answer in the same shape, so it can be dropped
+into the loading-control software without a translation layer. Tanks are addressed by `AbName` exactly as in
+`config_ver1.yaml`.
+
+### Input (`socket_format/ShipIntegrationInput.json`)
+
+```json
+{
+  "Name": "calcac001",
+  "Momentstatus": {
+    "GroupLoad": [
+      {"GroupLoadType": "cargo",   "Tank": [{"AbName": "NO.1C.O.T.(P)",  "Fill": 0.100}, "...10 tanks"]},
+      {"GroupLoadType": "ballast", "Tank": [{"AbName": "NO.1W.B.T.(P)", "Fill": 0.500}, "...13 tanks"]}
+    ]
+  },
+  "Goalstatus": {
+    "GroupLoad": [
+      {"GroupLoadType": "cargo", "Tank": [{"AbName": "NO.1C.O.T.(P)", "Fill": 1.000}, "...10 tanks"]}
+    ]
+  }
+}
+```
+
+* `Fill` is a **fraction of tank capacity**, `0.1` means 10 %.
+* `Momentstatus` is the state the ship is in now, `Goalstatus` the state the plan has to reach. Only the cargo group
+  is required in `Goalstatus`; ballast targets are ignored, since ballast is the control variable.
+* The plan is built for the *difference*, so a request whose goal already equals the current state produces no stages.
+
+### Output (`socket_format/ShipLoadJsonToJKD.json`)
+
+```json
+{
+  "Name": "plan",
+  "Objects": [
+    {
+      "steps": 0,
+      "GroupLoad": [
+        {"GroupLoadType": "cargo",   "Tank": [{"AbName": "NO.1C.O.T.(P)",  "Fill": 0.240}, "..."]},
+        {"GroupLoadType": "ballast", "Tank": [{"AbName": "NO.1W.B.T.(P)", "Fill": 0.470}, "..."]},
+        {"GM": 21.258, "MaxSFP": 72.800, "MaxBMP": 53.300, "Trim": -4.601, "Heel": 0.078}
+      ]
+    }
+  ]
+}
+```
+
+One object per stage end: the cargo and ballast fills at that moment plus the five quantities the twin measured
+there. `steps` runs `0 … n-1`. Nothing else is written, because the reading software is assumed to reject unknown
+keys.
+
+### Commands
+
+```bash
+# uniform target: every cargo tank to 60 % of capacity
+python top3_plan.py --seqs ga --target 0.6 --tank-limit 4 --mode stage --max-repair 6 \
+  --maxsfp-limit 89.7 --margin-bonus 0.5 --band-penalty 2.0 --band-guidance 1.0 \
+  --request-out out/reply.json --out out/plan.json
+
+# full request/response against the enterprise documents
+python top3_plan.py --seqs ga --request socket_format/ShipIntegrationInput.json \
+  --request-out out/reply.json --out out/plan.json
+
+# inspect a request without planning anything
+python calcac001.py --request socket_format/ShipIntegrationInput.json --describe
+```
+
+### How a non-full target is split into stages
+
+A cargo tank is filled in up to three stages. Each stage takes an **absolute** amount off the remaining gap, in the
+order `0.4, 0.3, 0.3` of that gap: a target of 0.6 becomes steps of 0.24, 0.18 and 0.18, not 0.4/0.3/0.3 of full
+capacity. The last step absorbs any rounding remainder. If the remainder drops below 0.05 it is spread over the last
+two stages instead, so no stage ends up as a token move. A target of 1.0 therefore still produces the familiar 30
+stages, while 0.6 produces 20.
+
+Absolute splitting is what keeps the semantics scale-free: a 0.6 target passes through states of the same shape as a
+1.0 target, only at lower fills, and a tank that is already at its target gets no stages at all.
+
 ## Parameters that matter
 
 | flag | meaning | note |

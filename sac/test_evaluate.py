@@ -56,6 +56,7 @@ from rl_env_hybrid import (
     TankerLoadingEnv,
     compute_state_dim,
     compute_action_dim,
+    build_stage_plan,
 )
 from train_rl import GaussianPolicy
 
@@ -197,7 +198,18 @@ def convert_to_serializable(obj):
     return obj
 
 
-def repair_sequence(seq, n_oil=None, n_stages=None):
+def repair_sequence(seq, n_oil=None, n_stages=None, stage_counts=None):
+    """Turn any pair list into a legal order.
+
+    `stage_counts` gives the per-tank number of stages (a tank loaded to a target below the full
+    load needs fewer), while the older `n_stages` keeps the uniform behaviour for callers that
+    still think in a fixed three steps per tank.
+    """
+    def cap(tank):
+        if stage_counts is not None:
+            return int(stage_counts[tank]) if 0 <= tank < len(stage_counts) else 0
+        return n_stages
+
     counters = {}
     repaired = []
     for item in seq:
@@ -208,20 +220,24 @@ def repair_sequence(seq, n_oil=None, n_stages=None):
         if n_oil is not None and (tank < 0 or tank >= n_oil):
             continue
         count = counters.get(tank, 0)
-        if n_stages is not None and count >= n_stages:
+        limit = cap(tank)
+        if limit is not None and count >= limit:
             continue
         repaired.append((tank, count))
         counters[tank] = count + 1
-    if n_oil is not None and n_stages is not None:
+    if n_oil is not None and (n_stages is not None or stage_counts is not None):
         for tank in range(n_oil):
             c = counters.get(tank, 0)
-            while c < n_stages:
+            limit = cap(tank)
+            if limit is None:
+                continue
+            while c < limit:
                 repaired.append((tank, c))
                 c += 1
     return repaired
 
 
-def generate_legal_sequence(n_o, tanks=None):
+def generate_legal_sequence(n_o, tanks=None, stage_counts=None):
     """生成一条合法序列。
 
     tanks：可选，参与装载的油舱编号列表。给定时只对这些舱生成操作，其余舱
@@ -233,8 +249,15 @@ def generate_legal_sequence(n_o, tanks=None):
         tanks, dtype=np.int16)
     counters = np.zeros(n_o, dtype=np.int8)
     seq = []
-    # 每个活跃舱贡献 3 个阶段操作；顺序随机，但同一舱的阶段保持递增
-    operations = np.repeat(active, 3)
+    # 每个活跃舱贡献 stage_counts[t] 个阶段操作；顺序随机，但同一舱的阶段保持递增。
+    # 不传 stage_counts 时退回"每舱 3 段"，即满载的旧行为。
+    if stage_counts is None:
+        counts = np.full(n_o, 3, dtype=np.int16)
+    else:
+        counts = np.asarray(stage_counts, dtype=np.int16)
+        if len(counts) != n_o:
+            raise ValueError(f"stage_counts 需要 {n_o} 个，收到 {len(counts)} 个")
+    operations = np.repeat(active, counts[active])
     np.random.shuffle(operations)
     for tank in operations:
         stage = counters[tank]
@@ -1887,7 +1910,7 @@ def backward_repair(config, surrogate, agent, seq, K=3, n_perms=64, seed=0):
     if K <= 0 or K >= len(seq):
         return seq
     n_o = int(config['ship']['n_oil'])
-    n_stages = len(config['stages'])
+    stage_counts = [len(p) for p in build_stage_plan(config)]
     head = list(seq[:len(seq) - K])
     tail = list(seq[len(seq) - K:])
     seen = set()
@@ -1904,7 +1927,7 @@ def backward_repair(config, surrogate, agent, seq, K=3, n_perms=64, seed=0):
             if key in seen:
                 continue
             seen.add(key)
-            candidates.append(repair_sequence(head + [(t, 0) for t in perm], n_o, n_stages))
+            candidates.append(repair_sequence(head + [(t, 0) for t in perm], n_o, stage_counts=stage_counts))
     else:
         attempts = 0
         while len(seen) < n_perms and attempts < n_perms * 20:
@@ -1915,7 +1938,7 @@ def backward_repair(config, surrogate, agent, seq, K=3, n_perms=64, seed=0):
             if key in seen:
                 continue
             seen.add(key)
-            candidates.append(repair_sequence(head + [(t, 0) for t in shuffled], n_o, n_stages))
+            candidates.append(repair_sequence(head + [(t, 0) for t in shuffled], n_o, stage_counts=stage_counts))
 
     def _late_viol(s):
         env = TankerLoadingEnv(config, surrogate)
@@ -1975,8 +1998,12 @@ class GeneticAlgorithm:
         self.mutation_prob = self.base_mutation_prob
         self.elitism_ratio = float(config["ga"]["elitism_ratio"])
         self.n_o = int(config["ship"]["n_oil"])
-        self.T = 3 * self.n_o
-        self.stages = [(i, k) for i in range(self.n_o) for k in range(3)]
+        # Per-tank stage counts: a target below the full load needs fewer steps, so T cannot be
+        # 3 * n_oil any more. Without `task.oil_targets` each tank still has three stages.
+        self.stage_counts = [len(p) for p in build_stage_plan(config)]
+        self.T = int(sum(self.stage_counts))
+        self.stages = [(i, k) for i in range(self.n_o)
+                       for k in range(self.stage_counts[i])]
         self.num_workers = int(
             config["ga"].get("num_workers", min(8, os.cpu_count() or 1)))
         ga_cfg = config["ga"]
@@ -2054,7 +2081,9 @@ class GeneticAlgorithm:
         self._mask_check_done = False
 
     def _repair(self, seq):
-        return repair_sequence(seq, self.n_o, 3)
+        # 每舱阶段数随目标变化（0.6 目标是两段/舱），写死 3 会把子代补回 30 长度，
+        # 与环境自己的 T 不一致：候选看起来全过，却因为 len(seq) > len(ends) 判为不通过。
+        return repair_sequence(seq, self.n_o, stage_counts=self.stage_counts)
 
     def init_population(self):
         """初始种群。
@@ -2078,7 +2107,8 @@ class GeneticAlgorithm:
         _act = self.config.get("task", {}).get("active_tanks")
         _tanks = None if not _act else [int(t) for t in _act]
         for _ in range(self.pop_size - n_seed):
-            seq = generate_legal_sequence(self.n_o, tanks=_tanks)
+            seq = generate_legal_sequence(self.n_o, tanks=_tanks,
+                                          stage_counts=self.stage_counts)
             pop.append(seq)
         if n_seed:
             print(f"[GA] 初始种群: {n_seed} 个来自上一轮精英 / "
@@ -2251,10 +2281,20 @@ class GeneticAlgorithm:
         return pop[best_idx].copy()
 
     def order_crossover(self, p1, p2):
+        # 两个父代必须等长（= T）；长度不对的先按每舱阶段数修好，否则下面的 fill
+        # 会因为供体不够而 IndexError。
+        p1 = repair_sequence([(int(x[0]), int(x[1])) for x in p1], self.n_o,
+                             stage_counts=self.stage_counts)
+        p2 = repair_sequence([(int(x[0]), int(x[1])) for x in p2], self.n_o,
+                             stage_counts=self.stage_counts)
         size = len(p1)
         t1 = [int(x[0]) for x in p1]
         t2 = [int(x[0]) for x in p2]
-        n_stages = 3
+
+        _cap_range = range(len(self.stage_counts))
+
+        def _cap(tank):
+            return int(self.stage_counts[tank]) if 0 <= tank < len(self.stage_counts) else 0
         a, b = sorted(random.sample(range(size), 2))
         c1_tanks = [None] * size
         c2_tanks = [None] * size
@@ -2268,9 +2308,13 @@ class GeneticAlgorithm:
                     used[x] = used.get(x, 0) + 1
             fill_seq = []
             for x in parent:
-                if used.get(x, 0) < n_stages:
+                if used.get(x, 0) < _cap(x):
                     fill_seq.append(x)
                     used[x] = used.get(x, 0) + 1
+            # 供体可能不够（片段里占用的配额比父代剩下的多），补足到每舱阶段数
+            for tank in range(len(_cap_range)):
+                need = _cap(tank) - used.get(tank, 0)
+                fill_seq.extend([tank] * max(0, need))
             j = 0
             for i in range(size):
                 if child[i] is None:
@@ -2279,8 +2323,10 @@ class GeneticAlgorithm:
 
         fill(c1_tanks, t2)
         fill(c2_tanks, t1)
-        c1 = repair_sequence([(t, 0) for t in c1_tanks], self.n_o, n_stages)
-        c2 = repair_sequence([(t, 0) for t in c2_tanks], self.n_o, n_stages)
+        c1 = repair_sequence([(t, 0) for t in c1_tanks], self.n_o,
+                             stage_counts=self.stage_counts)
+        c2 = repair_sequence([(t, 0) for t in c2_tanks], self.n_o,
+                             stage_counts=self.stage_counts)
         return c1, c2
 
     def mutate(self, seq):
@@ -2373,7 +2419,8 @@ class GeneticAlgorithm:
                     and gen % self.diversity_interval == 0):
                 inject_count = max(1, int(self.diversity_ratio * self.pop_size))
                 for k in range(inject_count):
-                    new_pop[-(k + 1)] = generate_legal_sequence(self.n_o)
+                    new_pop[-(k + 1)] = generate_legal_sequence(
+                        self.n_o, stage_counts=self.stage_counts)
             pop = new_pop
         total_time = time.time() - t_start
         topk_sorted = sorted(topk_pool.items(), key=lambda x: -x[1][0])

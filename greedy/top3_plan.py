@@ -39,6 +39,7 @@ import yaml
 import test_evaluate as te
 from rl_env_hybrid import TankerLoadingEnv
 from twin_client import DegenerateReply
+from calcac001 import load_request, apply_request, plan_to_interface
 
 METRICS = ["gm", "maxsfp", "maxbmp", "trim", "heel"]
 IDX = {m: i for i, m in enumerate(METRICS)}
@@ -297,6 +298,12 @@ def rollout_with_twin(env, seq, cache, log=print, tag="", max_steps=20000, max_r
     terminal_done = False
     while not done and steps < max_steps:
         steps += 1
+        # The environment resets its own tank allowance when IT closes a stage (on the surrogate's settle), but this
+        # loop may then cancel that settle and keep repairing the same stage. Without this, every cancelled settle
+        # handed out a fresh allowance and one recorded stage could touch five tanks under tank_limit=4 (measured:
+        # seed 43, stage 30). stage_tanks spans the whole recorded window, so it is the honest budget holder.
+        if env.phase == 0 and len(stage_tanks) > len(getattr(env, "used_tanks", set()) or set()):
+            env.used_tanks = set(stage_tanks)
         if env.phase != 0 and len(stage_ends) >= len(seq):
             # The sequence is spent. The state in hand is what the LAST load produced, after its adjustments:
             # a real stage end, and the only one where the ship is fully loaded. Judge it, or the plan is
@@ -786,6 +793,8 @@ def main():
     ap.add_argument("--action-mode", choices=["guidance", "hybrid"], default="guidance",
                     help="guidance: the rule alone acts (what the GA search uses); hybrid: rule blended with the policy "
                          "weight, which changes every action and therefore the whole trajectory")
+    ap.add_argument("--models", default=None,
+                    help="代理模型目录（默认取 config 的 model_paths.surrogate）")
     ap.add_argument("--surrogate", choices=["finetuned", "base"], default="finetuned",
                     help="which fitted copy scores the actions; the GA used the finetuned one, so verifying a GA plan "
                          "with the base copy compares two different trajectories")
@@ -825,15 +834,39 @@ def main():
                     help="override ga.generations (shorter search for a quick draw)")
     ap.add_argument("--ga-pop", type=int, default=None,
                     help="override ga.population_size")
+    ap.add_argument("--target", type=float, default=None,
+                    help="fill every cargo tank to this fraction instead of the full load "
+                         "(0.6 = 60%%). Stages are split absolutely: 0.6 -> 0.4 + 0.2")
+    ap.add_argument("--request", default=None,
+                    help="read targets and the initial state from a calcac001 request JSON")
+    ap.add_argument("--request-out", default=None,
+                    help="write the verified plan as a calcac001 step list to this path")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(ROOT / "config_ver1.yaml", encoding="utf-8"))
-    cfg["model_paths"]["surrogate"] = str(ROOT / "models" / "surrogate")
-    if args.surrogate == "finetuned":
-        cfg["model_paths"].pop("surrogate_finetuned", None)
-    else:
-        cfg["model_paths"].pop("surrogate_finetuned", None)
-        cfg["model_paths"]["surrogate_finetuned"] = str(ROOT / "models" / "surrogate")
+    if args.request:
+        # The formal interface carries the current state and the target state; both replace whatever
+        # the config says, so the plan is produced for the request rather than for the demo task.
+        req = load_request(args.request, cfg)
+        apply_request(cfg, req)
+        print(f"  request {args.request}: initial oil {sum(req['oil0']):.2f}, "
+              f"targets {sorted(set(round(t, 3) for t in req['targets']))}")
+    elif args.target is not None:
+        cfg.setdefault("task", {})["oil_targets"] = float(args.target)
+        print(f"  target fill {args.target:.2f} for every cargo tank")
+    # 模型位置以 config 为准（仓库里是 models/surrogate）；本地交付包里 config 指向的目录
+    # 已经改名成 models_old，所以再做一次存在性兜底。--models 可以显式指定。
+    mp = cfg["model_paths"]
+    base = Path(args.models) if args.models else ROOT / mp.get("surrogate", "models/surrogate")
+    if not base.is_dir() and (ROOT / "models_old" / "surrogate").is_dir():
+        base = ROOT / "models_old" / "surrogate"
+    if not base.is_dir():
+        raise SystemExit(f"找不到代理模型目录：{base}（用 --models 指定）")
+    mp["surrogate"] = str(base)
+    mp.pop("surrogate_finetuned", None)
+    if args.surrogate == "base":
+        # 明确要 base 那份：把它自己再指一遍，避免解析器自动选同目录下的 finetuned
+        mp["surrogate_finetuned"] = str(base)
     cfg["api"]["use_real"] = False
     cfg["reward"]["anti_reverse_mask"] = True
     if args.tank_limit is not None:
@@ -926,7 +959,9 @@ def main():
             pool = [list(s) for s in list(topk)]
         cands = pool[:max(args.verify, 1)]
         # Save the search result before anything else can fail, so a long search is never thrown away.
-        (ROOT / "work/new_interface/out/ga_best.json").write_text(
+        _gb = ROOT / "work/new_interface/out/ga_best.json"
+        _gb.parent.mkdir(parents=True, exist_ok=True)
+        _gb.write_text(
             json.dumps({"best": list(best_seq), "best_fitness": float(best_fit), "pool": pool},
                        ensure_ascii=False), encoding="utf-8")
         # The reported best fitness and the best sequence must agree when the sequence is scored again; a
@@ -1004,7 +1039,7 @@ def main():
         n_fail = len(ends) - n_pass - n_unknown
         print(f"  candidate {ci + 1}: twin {n_pass}/{len(ends)} pass, {n_unknown} unknown, {n_fail} fail, surrogate self-report "
               f"{n_sur_pass}/{len(ends)}, {cache.calls} twin calls, {rec['seconds']} s", flush=True)
-        if n_pass == len(ends) and len(ends) >= 30:
+        if n_pass == len(ends) and len(ends) >= len(scored_seq):
             passed = ci if passed is None else passed
             print(f"  candidate {ci + 1} passes every stage end on the twin")
             if not args.all:
@@ -1018,6 +1053,25 @@ def main():
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(out, indent=1), encoding="utf-8")
     print(f"\n  written -> {dest}")
+
+    if args.request_out:
+        ci = out.get("passed_candidate")
+        if ci is None:
+            print(f"  [warn] 没有通过的候选，未写 {args.request_out}")
+        else:
+            cand = next(c for c in out["candidates"] if c["candidate"] == ci)
+            iface = plan_to_interface(cand["stage_ends"], cfg,
+                                      carries={"sequence": cand.get("sequence"),
+                                               "twin_calls": cand.get("twin_calls"),
+                                               "twin_pass": cand.get("twin_pass")},
+                                      passed=True)
+            rdest = ROOT / args.request_out
+            rdest.parent.mkdir(parents=True, exist_ok=True)
+            rdest.write_text(json.dumps(iface, ensure_ascii=False, indent=1),
+                             encoding="utf-8")
+            _doc = iface[0] if isinstance(iface, tuple) else iface
+            n_obj = len(_doc.get("Objects") or [])
+            print(f"  interface -> {rdest}  ({n_obj} steps)")
     return 0
 
 

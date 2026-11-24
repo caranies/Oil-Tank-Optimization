@@ -1,0 +1,158 @@
+{
+ "Name": "t06",
+ "Momentstatus": {
+  "GroupLoad": [
+   {
+    "GroupLoadType": "cargo",
+    "Tank": [
+     {
+      "AbName": "NO.1C.O.T.(P)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.1C.O.T.(S)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.2C.O.T.(P)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.2C.O.T.(S)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.3C.O.T.(P)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.3C.O.T.(S)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.4C.O.T.(P)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.4C.O.T.(S)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.5C.O.T.(P)",
+      "Fill": 0.0
+     },
+     {
+      "AbName": "NO.5C.O.T.(S)",
+      "Fill": 0.0
+     }
+    ]
+   },
+   {
+    "GroupLoadType": "ballast",
+    "Tank": [
+     {
+      "AbName": "NO.1W.B.T.(P)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.1W.B.T.(S)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.2W.B.T.(P)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.2W.B.T.(S)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.3W.B.T.(P)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.3W.B.T.(S)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.4W.B.T.(P)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.4W.B.T.(S)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.5W.B.T.(P)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "NO.5W.B.T.(S)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "A.P.T(P)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "A.P.T(S)",
+      "Fill": 0.2
+     },
+     {
+      "AbName": "F.P.T",
+      "Fill": 0.2
+     }
+    ]
+   }
+  ]
+ },
+ "Goalstatus": {
+  "GroupLoad": [
+   {
+    "GroupLoadType": "cargo",
+    "Tank": [
+     {
+      "AbName": "NO.1C.O.T.(P)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.1C.O.T.(S)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.2C.O.T.(P)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.2C.O.T.(S)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.3C.O.T.(P)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.3C.O.T.(S)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.4C.O.T.(P)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.4C.O.T.(S)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.5C.O.T.(P)",
+      "Fill": 0.6
+     },
+     {
+      "AbName": "NO.5C.O.T.(S)",
+      "Fill": 0.6
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,232 @@
+{
+  "Name": "L01: Light ship condition",
+  "Objects": [{
+    "steps":0,
+    "GroupLoad": [
+         {
+        "GroupLoadType": "cargo",
+        "Tank": [
+          {
+            "AbName": "NO.1C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.1C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5C.O.T.(S)",
+            "Fill": 0.000
+          }
+        ]
+      },
+      {
+        "GroupLoadType": "ballast",
+        "Tank": [
+          {
+            "AbName": "NO.1W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.1W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "A.P.T(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "A.P.T(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "F.P.T",
+            "Fill": 0.000
+          }
+        ]
+      },
+       {
+        "GM": 21.258,
+        "MaxSFP": 72.8,
+        "MaxBMP": 53.3,
+        "Trim": -4.601,
+        "Heel": 0.078
+  }
+    ]
+  },
+  {
+    "steps":1,
+    "GroupLoad": [
+         {
+        "GroupLoadType": "cargo",
+        "Tank": [
+          {
+            "AbName": "NO.1C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.1C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4C.O.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5C.O.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5C.O.T.(S)",
+            "Fill": 0.000
+          }
+        ]
+      },
+      {
+        "GroupLoadType": "ballast",
+        "Tank": [
+          {
+            "AbName": "NO.1W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.1W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.2W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.3W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.4W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5W.B.T.(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "NO.5W.B.T.(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "A.P.T(P)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "A.P.T(S)",
+            "Fill": 0.000
+          },
+          {
+            "AbName": "F.P.T",
+            "Fill": 0.000
+          }
+        ]
+      },
+       {
+        "GM": 21.258,
+        "MaxSFP": 72.8,
+        "MaxBMP": 53.3,
+        "Trim": -4.601,
+        "Heel": 0.078
+  }
+    ]
+  }
+]
+  }
