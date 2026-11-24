@@ -211,14 +211,26 @@ python calcac001.py --request socket_format/ShipIntegrationInput.json --describe
 
 ### How a non-full target is split into stages
 
-A cargo tank is filled in up to three stages. Each stage takes an **absolute** amount off the remaining gap, in the
-order `0.4, 0.3, 0.3` of that gap: a target of 0.6 becomes steps of 0.24, 0.18 and 0.18, not 0.4/0.3/0.3 of full
-capacity. The last step absorbs any rounding remainder. If the remainder drops below 0.05 it is spread over the last
-two stages instead, so no stage ends up as a token move. A target of 1.0 therefore still produces the familiar 30
-stages, while 0.6 produces 20.
+A cargo tank is filled in stages whose sizes come from `rl.stage_steps` (`0.4 / 0.3 / 0.3` of tank capacity). For a
+target below 1.0 the planner keeps those **absolute** step sizes and simply stops when the target is reached, so the
+step range stays exactly the one the surrogate, the pump quanta, the per-stage tank allowance and the guidance
+weights were calibrated on.
 
-Absolute splitting is what keeps the semantics scale-free: a 0.6 target passes through states of the same shape as a
-1.0 target, only at lower fills, and a tank that is already at its target gets no stages at all.
+| target | steps per tank | stages |
+|---|---|---|
+| 1.00 | 0.4 / 0.3 / 0.3 | 30 |
+| 0.90 | 0.4 / 0.3 / 0.2 | 30 |
+| 0.75 | 0.4 / 0.175 / 0.175 | 30 |
+| 0.60 | 0.4 / 0.2 | 20 |
+| 0.45 | 0.225 / 0.225 | 20 |
+| 0.35 | 0.35 | 10 |
+
+Two details follow from that rule. If the final step would fall below 0.05 it is merged into the step before it and
+both are made equal, which is why 0.45 becomes 0.225/0.225 instead of 0.4/0.05. And a tank whose target equals its
+current fill gets no stages at all, so a mixed request produces a different number of stages per tank.
+
+Splitting the target *proportionally* (`0.6 → 0.24 / 0.18 / 0.18`) is deliberately not done: every step would shrink
+out of the calibrated range, and no dock pumps those amounts.
 
 ## Parameters that matter
 
