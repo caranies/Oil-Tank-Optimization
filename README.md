@@ -257,7 +257,18 @@ The shipped `config_ver1.yaml` and the shipped actor are the **older training co
 reproducibility of the reported SAC experiments. If you retrain, expect to re-tune `rl.tank_limit` and the reward
 weights in that file.
 
+The five per-metric models live once, in `greedy/models/small/`. The SAC arm uses the same files, so point it there
+when you verify a plan:
+
+```bash
+python top3_plan.py --seqs ga --small-dir ../greedy/models/small --small-tag b4x6c ...
+```
+
 ## Training the surrogate
+
+`SURROGATE_TRAINING.md` is the specification handed to the delivery unit: dataset requirements, input layout,
+training command and the acceptance thresholds (L1 offline accuracy, L2 decision agreement, L3 end-to-end).
+
 
 Three trainers live in `greedy/`:
 

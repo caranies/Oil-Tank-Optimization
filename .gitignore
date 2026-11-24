@@ -5,3 +5,6 @@ out/*.json
 out/*.log
 
 __pycache__/
+
+out/
+*.log
